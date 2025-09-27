@@ -5,7 +5,10 @@ A super simple FastAPI application that allows students to view and sign up
 for extracurricular activities at Mergington High School.
 """
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Depends, Header
+from fastapi.security import HTTPBasic, HTTPBasicCredentials
+import hashlib
+import secrets
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import RedirectResponse
 import os
@@ -13,6 +16,48 @@ from pathlib import Path
 
 app = FastAPI(title="Mergington High School API",
               description="API for viewing and signing up for extracurricular activities")
+
+# In-memory user database
+users = {}
+# In-memory session store
+sessions = {}
+
+security = HTTPBasic()
+def hash_password(password: str) -> str:
+    return hashlib.sha256(password.encode()).hexdigest()
+
+def authenticate_user(email: str, password: str) -> bool:
+    user = users.get(email)
+    if not user:
+        return False
+    return user['password'] == hash_password(password)
+
+def get_current_user(token: str = Header(None)):
+    email = sessions.get(token)
+    if not email:
+        raise HTTPException(status_code=401, detail="Invalid or expired session token")
+    return email
+# ...existing code...
+
+# Minimal authentication endpoints
+@app.post("/register")
+def register(email: str, password: str):
+    if email in users:
+        raise HTTPException(status_code=400, detail="Email already registered")
+    users[email] = {
+        "email": email,
+        "password": hash_password(password)
+    }
+    return {"message": f"User {email} registered successfully"}
+
+@app.post("/login")
+def login(email: str, password: str):
+    if not authenticate_user(email, password):
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+    # Generate a session token
+    token = secrets.token_hex(16)
+    sessions[token] = email
+    return {"message": "Login successful", "token": token}
 
 # Mount the static files directory
 current_dir = Path(__file__).parent
